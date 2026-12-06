@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#133C2D">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/png" href="./icon.png">
+  <link rel="apple-touch-icon" href="./icon.png">
   <link rel="manifest" href="manifest.json">
   <title>DompetAI - Catat Keuangan & Konsultasi AI Gratis</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -74,6 +76,7 @@
     .w-sub .in { color: var(--success); font-weight: 600; }
     .w-sub .out { color: var(--danger); font-weight: 600; }
     .w-card-add { background: var(--surface-soft); border: 1.5px dashed var(--border); border-radius: 16px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--primary); min-height: 86px; }
+    .w-card-add.full-empty { grid-column: span 2; min-height: 92px; }
     .w-card-add strong { font-size: 18px; }
     .w-card-add span { font-size: 11.5px; font-weight: 700; }
 
@@ -216,7 +219,7 @@
         </div>
         <div class="hero-balance">
           <h1 id="balTotal">Rp 0</h1>
-          <span class="trend-badge" id="netBadge" onclick="openWalletModal()">4 Kantong ⚙</span>
+          <span class="trend-badge" id="netBadge" onclick="openWalletModal()">0 Kantong ⚙</span>
         </div>
       </div>
 
@@ -331,7 +334,7 @@
       <div class="m-section">
         <h4>+ Tambah Kantong Baru</h4>
         <div class="m-row">
-          <input type="text" class="m-input" id="newWalletName" placeholder="Nama (misal: GOPAY / SEABANK)">
+          <input type="text" class="m-input" id="newWalletName" placeholder="Nama (misal: BCA / DANA / CASH)">
           <input type="number" class="m-input" id="newWalletInit" placeholder="Saldo Awal (0)">
         </div>
         <button class="m-btn" onclick="submitAddWallet()">Simpan Kantong Baru</button>
@@ -409,8 +412,7 @@
   </div>
 
   <script>
-    // URL Web App Google Apps Script Backend
-    const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHF3B7lTLNMvSm3PO1Ay72YUT_O3PVUmj6OqZaflYEpkShiyuU-Qgr-832-uKT_M3wEA/exec";
+    const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHF3B7ITLNMvSm3PO1Ay72YUT_O3PVUmj6OqZafIYEpkShiyuU-Qgr-832-uKT_M3wEA/exec";
 
     const fmt = (n) => "Rp " + Number(n || 0).toLocaleString("id-ID");
     const shortFmt = (n) => n >= 1000 ? Math.round(n/1000) + "rb" : n;
@@ -426,7 +428,6 @@
     let hideMoney = false;
     let waHistory = [];
 
-    // Bridge API ke Google Apps Script (Aman tanpa bocor API Key)
     async function callBackend(payload) {
       const res = await fetch(APPS_SCRIPT_URL, {
         method: "POST",
@@ -447,6 +448,7 @@
       return devId;
     }
 
+    // Default kantong 0 (kosong) agar user membuat sendiri
     function loadDB() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -455,7 +457,7 @@
           if (parsed && Array.isArray(parsed.wallets)) return parsed;
         }
       } catch (e) {}
-      return { wallets: ["BCA", "BLU", "DANA", "CASH"], initBalances: {}, transactions: [] };
+      return { wallets: [], initBalances: {}, transactions: [] };
     }
 
     function saveDB(db) { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); }
@@ -513,10 +515,15 @@
       document.getElementById("inputDrawer").style.display = (tab === "analytics") ? "none" : "block";
       document.getElementById("chatInput").placeholder = (tab === "chat")
         ? "Tanya penasihat keuangan AI (contoh: saran nabung...)"
-        : "Ketik: beli kopi 15rb cash / makan siang 20rb dana...";
+        : (db.wallets.length === 0 ? "Buat kantong dulu sebelum mencatat transaksi..." : "Ketik: beli kopi 15rb cash / makan siang 20rb dana...");
     }
 
     function quickPrompt(prefix) {
+      if (db.wallets.length === 0) {
+        showToast("👛 Buat minimal 1 kantong pribadi dulu sebelum mencatat transaksi!");
+        openWalletModal();
+        return;
+      }
       switchTab('home');
       const inp = document.getElementById("chatInput");
       inp.value = prefix; inp.focus();
@@ -556,13 +563,18 @@
       document.getElementById("netBadge").innerText = db.wallets.length + " Kantong ⚙";
       if (currentWallet !== "ALL" && !db.wallets.includes(currentWallet)) currentWallet = "ALL";
 
+      const isEmptyWallet = db.wallets.length === 0;
       document.getElementById("walletStrip").innerHTML = db.wallets.map(w => `
         <div class="w-card ${currentWallet === w ? "active" : ""}" onclick="setWallet('${w}')">
           <div class="w-head"><span>${getWalletIcon(w)} ${w}</span><button class="w-edit-mini" onclick="event.stopPropagation(); openWalletModal()">✏️</button></div>
           <div class="w-bal">${mask(summary.balances[w] || 0)}</div>
           <div class="w-sub"><span class="in">+${shortFmt(summary.income[w] || 0)}</span><span class="out">-${shortFmt(summary.spent[w] || 0)}</span></div>
         </div>
-      `).join("") + `<div class="w-card-add" onclick="openWalletModal()"><strong>+</strong><span>Tambah Kantong</span></div>`;
+      `).join("") + `<div class="w-card-add ${isEmptyWallet ? "full-empty" : ""}" onclick="openWalletModal()"><strong>+</strong><span>${isEmptyWallet ? "Buat Kantong Pertamamu (BCA / DANA / CASH)" : "Tambah Kantong"}</span></div>`;
+
+      document.getElementById("chatInput").placeholder = (currentTab === "chat")
+        ? "Tanya penasihat keuangan AI (contoh: saran nabung...)"
+        : (isEmptyWallet ? "Buat kantong dulu sebelum mencatat transaksi..." : "Ketik: beli kopi 15rb cash / makan siang 20rb dana...");
 
       renderList(summary);
       renderAnalytics(summary);
@@ -634,7 +646,10 @@
 
       const el = document.getElementById("txList");
       if (list.length === 0) {
-        el.innerHTML = `<div style="text-align:center; padding:24px; color:var(--text-muted); font-size:13px;">Belum ada transaksi. Ketik "beli kopi 15rb cash" di bawah atau tanya AI di tab Konsultasi!</div>`;
+        const emptyMsg = db.wallets.length === 0
+          ? `Belum ada kantong. Klik tombol <b>+ Buat Kantong Pertamamu</b> di atas untuk mulai!`
+          : `Belum ada transaksi. Ketik "beli kopi 15rb ${db.wallets[0].toLowerCase()}" di bawah atau tanya AI di tab Konsultasi!`;
+        el.innerHTML = `<div style="text-align:center; padding:24px; color:var(--text-muted); font-size:13px;">${emptyMsg}</div>`;
         return;
       }
 
@@ -684,7 +699,7 @@
     // KELOLA KANTONG
     function openWalletModal() {
       const pKey = getPeriodKey(), initMap = db.initBalances[pKey] || {};
-      document.getElementById("editWalletList").innerHTML = db.wallets.map((w, idx) => `
+      const listHtml = db.wallets.map((w, idx) => `
         <div class="w-manage-item">
           <input type="text" class="m-input" id="edit-w-name-${idx}" value="${w}">
           <input type="number" class="m-input" id="edit-w-init-${idx}" value="${initMap[w] || 0}" style="max-width:100px;">
@@ -692,6 +707,7 @@
           <button class="w-del-btn" onclick="submitDeleteWallet('${w}')">🗑️</button>
         </div>
       `).join("");
+      document.getElementById("editWalletList").innerHTML = listHtml || `<p style="margin:0; font-size:12px;">Belum ada kantong tersimpan. Tambahkan kantong pertamamu di atas.</p>`;
       document.getElementById("walletModal").classList.add("open");
     }
     function closeWalletModal() { document.getElementById("walletModal").classList.remove("open"); }
@@ -724,7 +740,6 @@
     }
 
     function submitDeleteWallet(wName) {
-      if (db.wallets.length <= 1) return alert("Minimal harus tersisa 1 kantong!");
       const hasTx = db.transactions.some(t => t.account === wName);
       if (!confirm(hasTx ? `Kantong "${wName}" masih ada transaksinya. Hapus semua?` : `Hapus kantong "${wName}"?`)) return;
       db.wallets = db.wallets.filter(w => w !== wName);
@@ -822,6 +837,8 @@
       }
 
       const validWallets = db.wallets;
+      if (validWallets.length === 0) return null;
+
       const defaultWallet = validWallets.includes("CASH") ? "CASH" : validWallets[0];
       const numMatch = low.match(/(\d+(?:[.,]\d+)?)\s*(jt|juta|rb|ribu|k)?\b/);
       if (!numMatch) return null;
@@ -872,12 +889,18 @@
         db.transactions = db.transactions.filter(t => t.id !== parsed.target_id);
         saveDB(db);
       } else if (parsed.action === "add" && parsed.transactions) {
+        if (db.wallets.length === 0) {
+          const warnMsg = "👛 Buat minimal 1 kantong pribadi dulu sebelum mencatat transaksi!";
+          if (isChatTab) appendWaBubble("ai", warnMsg); else { showToast(warnMsg); openWalletModal(); }
+          return;
+        }
         parsed.transactions.forEach(tx => {
           if (tx.type === "transfer") {
             db.transactions.push({ id: "TX-" + Math.random().toString(36).slice(2, 10), year: yr, month: mo, date: dateStr, clock: clockStr, account: tx.from_account, type: "transfer_out", category: "Transfer", item: tx.to_account === "CASH" ? "Cash Out ke CASH" : "Transfer ke " + tx.to_account, amount: Number(tx.amount) });
             db.transactions.push({ id: "TX-" + Math.random().toString(36).slice(2, 10), year: yr, month: mo, date: dateStr, clock: clockStr, account: tx.to_account, type: "transfer_in", category: "Transfer", item: tx.to_account === "CASH" ? "Cash Out dari " + tx.from_account : "Transfer dari " + tx.from_account, amount: Number(tx.amount) });
           } else {
-            db.transactions.push({ id: "TX-" + Math.random().toString(36).slice(2, 10), year: yr, month: mo, date: dateStr, clock: clockStr, account: tx.account, type: tx.type === "income" ? "income" : "expense", category: tx.category || "Umum", item: tx.item, amount: Number(tx.amount) });
+            const targetAcc = db.wallets.includes(tx.account) ? tx.account : db.wallets[0];
+            db.transactions.push({ id: "TX-" + Math.random().toString(36).slice(2, 10), year: yr, month: mo, date: dateStr, clock: clockStr, account: targetAcc, type: tx.type === "income" ? "income" : "expense", category: tx.category || "Umum", item: tx.item, amount: Number(tx.amount) });
           }
         });
         saveDB(db);
@@ -896,6 +919,14 @@
       if (!text) return;
 
       const isChatTab = (currentTab === "chat");
+
+      // Cegah pencatatan di Home jika kantong masih 0
+      if (!isChatTab && db.wallets.length === 0) {
+        showToast("👛 Buat minimal 1 kantong pribadi dulu sebelum mencatat transaksi!");
+        openWalletModal();
+        return;
+      }
+
       if (isChatTab) { appendWaBubble("me", text); waHistory.push("User: " + text); }
       input.value = "";
 
@@ -919,8 +950,8 @@
 
       const summary = computePeriodSummary();
       const validWallets = db.wallets;
-      const defaultWallet = validWallets.includes("CASH") ? "CASH" : validWallets[0];
-      const saldoStr = validWallets.map(w => `${w}: Rp${summary.balances[w]}`).join(", ");
+      const defaultWallet = validWallets.includes("CASH") ? "CASH" : (validWallets[0] || "CASH");
+      const saldoStr = validWallets.length > 0 ? validWallets.map(w => `${w}: Rp${summary.balances[w]}`).join(", ") : "Belum ada kantong";
       const txStr = summary.periodTx.slice(0, 25).map(t => `[ID:${t.id} | ${t.type} | ${t.account}] ${t.item}: Rp${t.amount} (${t.date})`).join("\n");
       const histBlock = waHistory.length > 0 ? `\nObrolan:\n${waHistory.slice(-4).join("\n")}\n` : "";
 
@@ -1004,7 +1035,6 @@ Input: "${text}"`;
       callBackend({ action: "ping", deviceId: devId, platformInfo: isMobile ? "Mobile PWA" : "Desktop Web" }).catch(() => {});
     }
 
-    // Daftarkan Service Worker PWA
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
